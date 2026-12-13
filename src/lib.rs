@@ -16,5 +16,5 @@ pub use device::{Device, Runtime};
 pub use error::{Error, Result};
 #[cfg(feature = "aclnn")]
 pub use layout::TensorLayout;
-pub use memory::Buffer;
+pub use memory::{Buffer, DeviceAddress, DeviceBuffer};
 pub use shared::{SharedBuffer, SharedDevice};

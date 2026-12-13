@@ -2,7 +2,7 @@
 
 A lightweight Rust wrapper for the CANN runtime and operator libraries on Ascend NPUs.
 
-`cannrc` manages devices, contexts, streams and device memory through AscendCL. It uses ACLNN for addition, two-dimensional matrix multiplication and ReLU. Operations are synchronous and support `f32` buffers on one device at a time.
+`cannrc` manages devices, contexts, streams and device memory through AscendCL. It uses ACLNN for addition, two-dimensional matrix multiplication and ReLU. Operations are synchronous and use one device at a time. The direct device API supports byte buffers and contiguous `f32` vectors. ACLNN operators work on `f32` data.
 
 ## Choose the native dependencies
 
@@ -16,6 +16,25 @@ cannrc = { git = "https://github.com/jjl9807/cannrc", default-features = false }
 ```
 
 Both `Runtime` and `SharedDevice` remain available. If another dependency enables `aclnn` on the same package, Cargo combines the features and the operator libraries are required. The `kernel` feature is reserved for custom kernel loading and launch. It currently adds no APIs or native dependencies.
+
+## Work with device bytes
+
+`DeviceBuffer` owns initialized device memory and borrows its `Device`. Use `upload_bytes` for an exact copy or `zeroed_bytes` for an empty or zero-filled allocation. Use `upload_bytes_with_capacity` when device code needs a readable tail beyond the host data.
+
+```rust
+use cannrc::{Device, Result};
+
+fn round_trip(device: &Device<'_>) -> Result<()> {
+    let mut buffer = device.upload_bytes_with_capacity(&[1, 2, 3], 5)?;
+    buffer.copy_from_host(1, &[9])?;
+    let mut bytes = [0; 5];
+    buffer.copy_to_host(0, &mut bytes)?;
+    assert_eq!(bytes, [1, 9, 3, 0, 0]);
+    Ok(())
+}
+```
+
+All offsets and ranges on `DeviceBuffer` are in bytes. Its requested capacity includes the zeroed tail. An empty buffer has no address. For nonempty buffers, `address()` borrows the buffer and `get()` returns the numeric device address for argument encoding. A saved integer does not keep the allocation alive. Keep the buffer and its access permissions valid until the device finishes using it.
 
 ## Run the vector addition example
 
@@ -68,12 +87,15 @@ Run the following checks without a CANN installation.
 cargo fmt --all -- --check
 cargo check --all-targets
 cargo test --lib
+cargo test --doc
 cargo clippy --all-targets -- -D warnings
 cargo check --no-default-features --all-targets
 cargo test --no-default-features --lib
 cargo clippy --no-default-features --all-targets -- -D warnings
 sh tests/native_dependencies.sh
 ```
+
+The library tests use a simulated AscendCL memory backend to check byte transfers, initialization, bounds and cleanup on failure. The documentation tests check the ownership rules at compile time.
 
 The [native dependency check](tests/native_dependencies.sh) inspects the CANN libraries requested by the compiler for each feature combination on Linux.
 

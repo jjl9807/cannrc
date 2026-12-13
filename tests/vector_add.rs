@@ -22,6 +22,18 @@ fn vector_add() -> Result<(), Box<dyn std::error::Error>> {
 
     let device = runtime.open(ordinal)?;
     {
+        let mut bytes = device.upload_bytes_with_capacity(&[0xa5; 400], 416)?;
+        assert!(bytes.address().is_some());
+        let mut tail = [0xff; 32];
+        bytes.copy_to_host(384, &mut tail)?;
+        assert_eq!(&tail[..16], &[0xa5; 16]);
+        assert_eq!(&tail[16..], &[0; 16]);
+        bytes.copy_from_host(384, &[0x5a; 32])?;
+        bytes.zero_range(400..416)?;
+        bytes.copy_to_host(384, &mut tail)?;
+        assert_eq!(&tail[..16], &[0x5a; 16]);
+        assert_eq!(&tail[16..], &[0; 16]);
+
         let empty = device.upload(&[])?;
         assert!(empty.to_vec()?.is_empty());
         assert!(empty.add(&empty)?.to_vec()?.is_empty());
