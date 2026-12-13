@@ -39,6 +39,57 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+// The magic field occupies the first word of aclrtBinaryLoadOptionValue, a union with uint32_t rsv[4].
+#[cfg(feature = "kernel")]
+#[repr(C)]
+pub struct BinaryLoadOption {
+    pub kind: i32,
+    pub value: [u32; 4],
+}
+
+#[cfg(feature = "kernel")]
+#[repr(C)]
+pub struct BinaryLoadOptions {
+    pub options: *mut BinaryLoadOption,
+    pub num_opt: usize,
+}
+
+#[cfg(feature = "kernel")]
+const _: () = {
+    use std::mem::{align_of, offset_of, size_of};
+    assert!(size_of::<BinaryLoadOption>() == 20);
+    assert!(align_of::<BinaryLoadOption>() == 4);
+    assert!(offset_of!(BinaryLoadOption, value) == 4);
+    assert!(size_of::<BinaryLoadOptions>() == 2 * size_of::<usize>());
+    assert!(offset_of!(BinaryLoadOptions, num_opt) == size_of::<usize>());
+};
+
+#[cfg(feature = "kernel")]
+pub const ACL_RT_BINARY_LOAD_OPT_MAGIC: i32 = 2;
+
+#[cfg(feature = "kernel")]
+unsafe extern "C" {
+    pub fn aclrtBinaryLoadFromData(
+        data: *const c_void,
+        length: usize,
+        options: *const BinaryLoadOptions,
+        binary: *mut Handle,
+    ) -> i32;
+    pub fn aclrtBinaryGetFunction(
+        binary: Handle,
+        name: *const c_char,
+        function: *mut Handle,
+    ) -> i32;
+    pub fn aclrtBinaryUnLoad(binary: Handle) -> i32;
+    pub fn aclrtLaunchKernel(
+        function: Handle,
+        num_blocks: u32,
+        args: *const c_void,
+        args_size: usize,
+        stream: Handle,
+    ) -> i32;
+}
+
 #[cfg(feature = "aclnn")]
 #[cfg_attr(not(test), link(name = "nnopbase"))]
 unsafe extern "C" {

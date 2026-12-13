@@ -1,6 +1,7 @@
 use crate::{Device, Error, Result, Runtime, ffi};
 use Call::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_void};
 use std::ptr;
 
@@ -121,7 +122,7 @@ fn synchronous_device_memory() -> Result<()> {
 
 // SAFETY: Test builds omit the native AscendCL link. These definitions provide the matching C symbols exclusively for the unit test binary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Call {
+pub(crate) enum Call {
     Alloc(usize),
     Null,
     Free,
@@ -130,32 +131,51 @@ enum Call {
     Read(usize),
     Duplicate(usize),
     Sync,
+    #[cfg(feature = "kernel")]
+    Load,
+    #[cfg(feature = "kernel")]
+    Lookup,
+    #[cfg(feature = "kernel")]
+    Launch,
+    #[cfg(feature = "kernel")]
+    Unload,
+    #[cfg(feature = "kernel")]
+    Bind,
 }
 
 thread_local! {
     static MEMORY: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
     static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
-    static FAIL: Cell<Option<Call>> = const { Cell::new(None) };
+    static FAIL: RefCell<VecDeque<Call>> = const { RefCell::new(VecDeque::new()) };
 }
 
-fn calls() -> Vec<Call> {
+pub(crate) fn calls() -> Vec<Call> {
     CALLS.take()
 }
 
-fn fail(call: Call) {
-    FAIL.set(Some(call));
+pub(crate) fn fail(call: Call) {
+    FAIL.with_borrow_mut(|queue| queue.push_back(call));
 }
 
-fn status(call: Call) -> i32 {
+pub(crate) fn injected(call: Call) -> bool {
+    FAIL.with_borrow_mut(|queue| {
+        if queue.front() != Some(&call) {
+            return false;
+        }
+        queue.pop_front();
+        true
+    })
+}
+
+pub(crate) fn status(call: Call) -> i32 {
     CALLS.with_borrow_mut(|calls| calls.push(call));
-    if FAIL.get() == Some(call) {
-        FAIL.set(None);
+    if injected(call) {
         return 99;
     }
     0
 }
 
-fn contains(ptr: *const c_void, len: usize) -> bool {
+pub(crate) fn contains(ptr: *const c_void, len: usize) -> bool {
     MEMORY.with_borrow(|buffers| {
         buffers.iter().any(|buf| {
             ptr.addr()
@@ -173,9 +193,7 @@ unsafe extern "C" fn aclrtMalloc(out: *mut ffi::Handle, size: usize, policy: i32
     {
         return 99;
     }
-    if FAIL.get() == Some(Null) {
-        FAIL.set(None);
-    } else {
+    if !injected(Null) {
         let mut bytes = vec![0xa5; size];
         // SAFETY: The wrapper passes an exclusive, initially null handle slot.
         unsafe { *out = bytes.as_mut_ptr().cast() };
@@ -250,6 +268,15 @@ extern "C" fn aclrtSynchronizeStream(_: ffi::Handle) -> i32 {
     status(Sync)
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn aclrtSetCurrentContext(_: ffi::Handle) -> i32 {
+    #[cfg(feature = "kernel")]
+    if injected(Bind) {
+        return 99;
+    }
+    0
+}
+
 macro_rules! succeed {
     ($($name:ident($($arg:ty),*)),* $(,)?) => {$(
         #[unsafe(no_mangle)]
@@ -262,7 +289,6 @@ succeed!(
     aclFinalize(),
     aclrtSetDevice(i32),
     aclrtResetDevice(i32),
-    aclrtSetCurrentContext(ffi::Handle),
     aclrtDestroyContext(ffi::Handle),
     aclrtDestroyStream(ffi::Handle),
 );

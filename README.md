@@ -15,7 +15,7 @@ For device and stream management, memory transfers and synchronization with Asce
 cannrc = { git = "https://github.com/jjl9807/cannrc", default-features = false }
 ```
 
-Both `Runtime` and `SharedDevice` remain available. If another dependency enables `aclnn` on the same package, Cargo combines the features and the operator libraries are required. The `kernel` feature is reserved for custom kernel loading and launch. It currently adds no APIs or native dependencies.
+Both `Runtime` and `SharedDevice` remain available. If another dependency enables `aclnn` on the same package, Cargo combines the features and the operator libraries are required. The optional `kernel` feature provides custom binary loading and synchronous kernel launch through AscendCL. Enable it with `default-features = false, features = ["kernel"]` to use custom kernels with `libascendcl` alone.
 
 ## Work with device bytes
 
@@ -35,6 +35,46 @@ fn round_trip(device: &Device<'_>) -> Result<()> {
 ```
 
 All offsets and ranges on `DeviceBuffer` are in bytes. Its requested capacity includes the zeroed tail. An empty buffer has no address. For nonempty buffers, `address()` borrows the buffer and `get()` returns the numeric device address for argument encoding. A saved integer does not keep the allocation alive. Keep the buffer and its access permissions valid until the device finishes using it.
+
+## Launch a custom kernel
+
+With the `kernel` feature, use `Device::load_binary` to register a trusted image and `Module::function` to look up a kernel by name. Each `Function` keeps its module loaded. Resolve the function and allocate the device argument table once, then reuse both on the session's thread.
+
+```rust
+use cannrc::{BinaryMagic, Device, Function, KernelError};
+use std::ffi::CStr;
+use std::num::NonZeroU32;
+
+/// # Safety
+///
+/// The image must be trusted and compatible with the selected device, runtime and compute unit.
+unsafe fn resolve<'d>(
+    device: &'d Device<'d>,
+    image: Box<[u8]>,
+    magic: BinaryMagic,
+    name: &CStr,
+) -> Result<Function<'d>, KernelError> {
+    // SAFETY: The caller guarantees the image and compute unit match this session.
+    let module = unsafe { device.load_binary(image, magic)? };
+    module.function(name)
+}
+
+/// # Safety
+///
+/// The nonempty table and block count must match the function ABI. All referenced buffers must belong to this session and retain valid access through completion. The kernel must leave the argument table unchanged.
+unsafe fn run(
+    function: &Function<'_>,
+    table: &mut cannrc::DeviceBuffer<'_>,
+    packed: &[u8],
+    blocks: NonZeroU32,
+) -> Result<(), KernelError> {
+    table.copy_from_host(0, packed)?;
+    // SAFETY: The caller supplies the launch contract and keeps the referenced allocations alive.
+    unsafe { function.launch_sync(blocks, table, packed.len()) }
+}
+```
+
+Pass the number of valid argument bytes even when the device table has spare capacity. Skip empty work before calling the launcher. A submission error still triggers a synchronization attempt. Inspect `KernelError::Launch` for both outcomes and discard or reinitialize outputs that the kernel may have changed. If completion or unloading cannot be confirmed, the session stops accepting work and retains potentially live resources until process exit. Explicitly close the device to report deferred cleanup errors.
 
 ## Run the vector addition example
 
@@ -91,6 +131,7 @@ cargo test --doc
 cargo clippy --all-targets -- -D warnings
 cargo check --no-default-features --all-targets
 cargo test --no-default-features --lib
+cargo test --no-default-features --features kernel
 cargo clippy --no-default-features --all-targets -- -D warnings
 sh tests/native_dependencies.sh
 ```

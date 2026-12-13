@@ -12,7 +12,6 @@ license = "MIT"
 [features]
 default = ["aclnn"]
 aclnn = []
-# Reserved for custom kernel loading and launch.
 kernel = []
 
 [[example]]

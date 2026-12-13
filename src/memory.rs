@@ -162,6 +162,11 @@ impl Device<'_> {
 }
 
 impl<'d> DeviceBuffer<'d> {
+    #[cfg(feature = "kernel")]
+    pub(crate) fn as_device_ptr(&self) -> *const std::ffi::c_void {
+        self.0.ptr.cast_const()
+    }
+
     /// The device session that owns this allocation.
     pub fn device(&self) -> &'d Device<'d> {
         self.0.device
@@ -312,4 +317,4 @@ mod range_tests {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

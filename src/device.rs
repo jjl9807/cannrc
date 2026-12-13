@@ -22,6 +22,15 @@ enum State {
     Closed,
 }
 
+// Kernel tests use thread-local AscendCL mocks with independent sessions, including terminal failures.
+#[cfg(all(test, feature = "kernel"))]
+pub(crate) fn test_runtime() -> Runtime {
+    Runtime {
+        state: Cell::new(State::Ready),
+        _thread: PhantomData,
+    }
+}
+
 impl Runtime {
     /// Initialize once per process. The caller must not initialize CANN separately.
     pub fn init() -> Result<Self> {
@@ -126,9 +135,20 @@ impl Device<'_> {
     // A destructor cannot return a Result. Save its first failure for the caller of close.
     pub(crate) fn cleanup(&self, operation: &'static str, destroy: impl FnOnce() -> i32) {
         if let Err(err) = self.bind().and_then(|_| check(operation, destroy())) {
-            self.cleanup_error
-                .set(self.cleanup_error.take().or(Some(err)));
+            self.record_cleanup_error(err);
         }
+    }
+
+    fn record_cleanup_error(&self, err: Error) {
+        self.cleanup_error
+            .set(self.cleanup_error.take().or(Some(err)));
+    }
+
+    // A binary whose registration or removal is uncertain must outlive the session.
+    #[cfg(feature = "kernel")]
+    pub(crate) fn quarantine(&self, err: Error) {
+        self.record_cleanup_error(err);
+        self.runtime.state.set(State::Poisoned);
     }
 
     /// Wait until all submitted work on this session's stream has finished.
@@ -154,7 +174,7 @@ impl Device<'_> {
         match self.runtime.state.get() {
             State::Ready => return Ok(()),
             State::Open => (),
-            _ => return Err(Error::Poisoned),
+            _ => return Err(self.cleanup_error.take().unwrap_or(Error::Poisoned)),
         }
         if !self.stream.is_null() {
             self.synchronize()?;
