@@ -8,3 +8,21 @@ repository = "https://github.com/jjl9807/cannrc"
 keywords = ["ascend", "tensor", "machine-learning"]
 categories = ["science"]
 license = "MIT"
+
+[features]
+default = ["aclnn"]
+aclnn = []
+# Reserved for custom kernel loading and launch.
+kernel = []
+
+[[example]]
+name = "vector_add"
+required-features = ["aclnn"]
+
+[[test]]
+name = "vector_add"
+required-features = ["aclnn"]
+
+[[test]]
+name = "shared_device"
+required-features = ["aclnn"]

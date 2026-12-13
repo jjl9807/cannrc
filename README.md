@@ -4,6 +4,19 @@ A lightweight Rust wrapper for the CANN runtime and operator libraries on Ascend
 
 `cannrc` manages devices, contexts, streams and device memory through AscendCL. It uses ACLNN for addition, two-dimensional matrix multiplication and ReLU. Operations are synchronous and support `f32` buffers on one device at a time.
 
+## Choose the native dependencies
+
+The default `aclnn` feature provides `TensorLayout`, addition, matrix multiplication and ReLU. It links `libnnopbase` and `libopapi` in addition to `libascendcl`.
+
+For device and stream management, memory transfers and synchronization with AscendCL alone, disable default features in the consuming crate.
+
+```toml
+[dependencies]
+cannrc = { git = "https://github.com/jjl9807/cannrc", default-features = false }
+```
+
+Both `Runtime` and `SharedDevice` remain available. If another dependency enables `aclnn` on the same package, Cargo combines the features and the operator libraries are required. The `kernel` feature is reserved for custom kernel loading and launch. It currently adds no APIs or native dependencies.
+
 ## Run the vector addition example
 
 Install the CANN toolkit, the matching operator package and the Ascend driver. The build script looks for `libascendcl`, `libnnopbase` and `libopapi` under `$ASCEND_HOME_PATH/lib64`. Source the environment script for your installation before building an executable.
@@ -56,7 +69,13 @@ cargo fmt --all -- --check
 cargo check --all-targets
 cargo test --lib
 cargo clippy --all-targets -- -D warnings
+cargo check --no-default-features --all-targets
+cargo test --no-default-features --lib
+cargo clippy --no-default-features --all-targets -- -D warnings
+sh tests/native_dependencies.sh
 ```
+
+The [native dependency check](tests/native_dependencies.sh) inspects the CANN libraries requested by the compiler for each feature combination on Linux.
 
 The [vector](tests/vector_add.rs) and [shared device](tests/shared_device.rs) integration tests require the CANN libraries and access to an NPU. Set `CANDLE_CANN_DEVICE` to select the visible device ordinal. Both tests default to device 0.
 

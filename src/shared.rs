@@ -1,7 +1,8 @@
 //! Thread-safe clients of the single-threaded CANN runtime.
 
-use crate::ops::BinaryOp;
-use crate::{Buffer, Device, Error, Result, Runtime, TensorLayout};
+use crate::{Buffer, Device, Error, Result, Runtime};
+#[cfg(feature = "aclnn")]
+use crate::{TensorLayout, ops::BinaryOp};
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -248,6 +249,7 @@ pub struct SharedBuffer {
     id: u64,
 }
 
+#[cfg(feature = "aclnn")]
 impl SharedBuffer {
     /// Add two equal-shaped views, including views with zero strides, into new contiguous storage.
     pub fn add(
@@ -293,7 +295,9 @@ impl SharedBuffer {
         self.device
             .allocate(move |session| session.get(id)?.relu(&layout))
     }
+}
 
+impl SharedBuffer {
     pub fn zero_range(&mut self, range: std::ops::Range<usize>) -> Result<()> {
         let id = self.id;
         self.device.run(move |session| {

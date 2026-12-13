@@ -3,8 +3,11 @@
 use std::ffi::{c_char, c_void};
 
 pub type Handle = *mut c_void;
+#[cfg(feature = "aclnn")]
 pub const ACL_FLOAT: i32 = 0;
+#[cfg(feature = "aclnn")]
 pub const ACL_FORMAT_ND: i32 = 2;
+#[cfg(feature = "aclnn")]
 pub const KEEP_DTYPE: i8 = 0;
 pub const ACL_MEM_MALLOC_NORMAL_ONLY: i32 = 2;
 pub const ACL_MEMCPY_HOST_TO_DEVICE: i32 = 1;
@@ -36,6 +39,7 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+#[cfg(feature = "aclnn")]
 #[cfg_attr(not(test), link(name = "nnopbase"))]
 unsafe extern "C" {
     pub fn aclCreateTensor(
@@ -56,6 +60,7 @@ unsafe extern "C" {
     pub fn aclDestroyAclOpExecutor(executor: Handle) -> i32;
 }
 
+#[cfg(feature = "aclnn")]
 #[cfg_attr(not(test), link(name = "opapi"))]
 unsafe extern "C" {
     pub fn aclnnAddGetWorkspaceSize(
