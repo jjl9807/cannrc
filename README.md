@@ -1,0 +1,70 @@
+# cannrc
+
+A lightweight Rust wrapper for the CANN runtime and operator libraries on Ascend NPUs.
+
+`cannrc` manages devices, contexts, streams and device memory through AscendCL. It uses ACLNN for addition, two-dimensional matrix multiplication and ReLU. Operations are synchronous and support `f32` buffers on one device at a time.
+
+## Run the vector addition example
+
+Install the CANN toolkit, the matching operator package and the Ascend driver. The build script looks for `libascendcl`, `libnnopbase` and `libopapi` under `$ASCEND_HOME_PATH/lib64`. Source the environment script for your installation before building an executable.
+
+```sh
+source /usr/local/Ascend/cann/set_env.sh
+cargo run --example vector_add -- 0
+```
+
+The [example](examples/vector_add.rs) selects device 0, uploads two vectors and checks that their sum is `[5.0, -2.0, 2.0, -3.0, 0.0]`. Pass a different visible device ordinal as the last argument to select another NPU.
+
+## Work with tensor views
+
+`TensorLayout` describes a view using dimensions, strides and a starting offset. Strides and offsets count elements. The following example broadcasts a two-element bias across both rows of a matrix, then applies ReLU before reading the result back to the host.
+
+```rust
+use cannrc::{Result, SharedDevice, TensorLayout};
+
+fn main() -> Result<()> {
+    let device = SharedDevice::open(0)?;
+    let input = device.upload(vec![-2., 3., 4., -5.])?;
+    let bias = device.upload(vec![1., -1.])?;
+
+    let matrix = || TensorLayout::new(&[2, 2], &[2, 1], 0);
+    let rows = TensorLayout::new(&[2, 2], &[0, 1], 0)?;
+    let sum = input.add(&bias, matrix()?, rows)?;
+    let output = sum.relu(matrix()?)?;
+    assert_eq!(output.to_vec()?, [0., 2., 5., 0.]);
+    Ok(())
+}
+```
+
+`SharedBuffer::add` requires equal logical shapes. A zero stride reuses the same elements across a dimension. `SharedBuffer::matmul` accepts two matrix views shaped `[M, K]` and `[K, N]`, including transposed weights. `SharedBuffer::relu` maps NaN to zero and preserves positive infinity. Each operation returns a new contiguous buffer.
+
+## Resource ownership
+
+Choose one runtime owner per process.
+
+- `Runtime::init()` gives the calling thread control over initialization and shutdown. Open a `Device` with `Runtime::open` and use `Buffer` for contiguous vectors. Drop the buffers before closing the device, then close the runtime. Explicit `close()` calls report cleanup errors.
+- `SharedDevice::open` starts a dedicated thread that serializes CANN calls. Handles for the same device share one context and stream. Each `SharedBuffer` keeps its device alive. Dropping the last handle waits for the device to reset. The worker finalizes CANN at normal process exit.
+
+If synchronization fails, stop using the session and exit the process. The wrapper retains resources that the device may still be using.
+
+## Tests
+
+Run the following checks without a CANN installation.
+
+```sh
+cargo fmt --all -- --check
+cargo check --all-targets
+cargo test --lib
+cargo clippy --all-targets -- -D warnings
+```
+
+The [vector](tests/vector_add.rs) and [shared device](tests/shared_device.rs) integration tests require the CANN libraries and access to an NPU. Set `CANDLE_CANN_DEVICE` to select the visible device ordinal. Both tests default to device 0.
+
+```sh
+source /usr/local/Ascend/cann/set_env.sh
+CANDLE_CANN_DEVICE=0 cargo test --test vector_add --test shared_device -- --ignored
+```
+
+## License
+
+Licensed under either the [MIT License](LICENSE).

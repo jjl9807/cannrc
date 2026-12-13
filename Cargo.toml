@@ -1,0 +1,10 @@
+[package]
+name = "cannrc"
+version = "0.1.0"
+edition = "2024"
+authors = ["jl.jiang <jiangjl9807@gmail.com>"]
+description = "A lightweight Rust wrapper for the CANN runtime and operator libraries on Ascend NPUs."
+repository = "https://github.com/jjl9807/cannrc"
+keywords = ["ascend", "tensor", "machine-learning"]
+categories = ["science"]
+license = "MIT"
